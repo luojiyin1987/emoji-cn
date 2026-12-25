@@ -492,11 +492,17 @@ export async function updateEmojiData({
     ]);
 
     const annotations = parseChineseAnnotations(cldrXml);
+    if (annotations.size === 0) {
+        throw new Error('No Chinese annotations parsed from CLDR response');
+    }
     console.log(`Loaded ${annotations.size} Chinese annotations`);
 
     console.log('Processing emoji data and building pinyin index...');
     const processedData = processUnicodeData(unicodeData, annotations);
     const count = enrichEmojiData(processedData);
+    if (count === 0) {
+        throw new Error('No emojis parsed from Unicode response');
+    }
 
     writeEmojiData(processedData, outputFile);
     console.log(`Updated ${count} emojis with pinyin index successfully!`);

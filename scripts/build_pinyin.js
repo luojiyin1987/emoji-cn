@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -195,10 +196,28 @@ export function formatEmojiDataModule(compactData, timestamp = new Date().toISOS
   ].join('\n');
 }
 
+export function writeFileAtomically(filePath, content, fsOps = fs) {
+  const dir = path.dirname(filePath);
+  const base = path.basename(filePath);
+  const tempPath = path.join(dir, `.${base}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+
+  try {
+    fsOps.writeFileSync(tempPath, content, 'utf8');
+    fsOps.renameSync(tempPath, filePath);
+  } catch (error) {
+    try {
+      fsOps.rmSync(tempPath, { force: true });
+    } catch {
+      // Preserve original write/rename error.
+    }
+    throw error;
+  }
+}
+
 export function writeEmojiData(enrichedData, filePath = CONFIG.emojiDataFile) {
   const compact = compactEmojiData(enrichedData);
   const output = formatEmojiDataModule(compact);
-  fs.writeFileSync(filePath, output, 'utf8');
+  writeFileAtomically(filePath, output);
 }
 
 function main() {

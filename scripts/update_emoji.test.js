@@ -155,4 +155,34 @@ describe('processUnicodeData and atomic update pipeline', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('rejects malformed HTTP 200 HTML responses without overwriting existing data', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emoji-cn-html-'));
+    const outputFile = path.join(tmpDir, 'emoji-data.js');
+    fs.writeFileSync(outputFile, 'existing emoji data', 'utf8');
+
+    try {
+      await assert.rejects(
+        () => updateEmojiData({
+          outputFile,
+          fetchTextImpl: async () => '<html><body>502 Bad Gateway</body></html>'
+        }),
+        /No Chinese annotations parsed/
+      );
+      assert.strictEqual(fs.readFileSync(outputFile, 'utf8'), 'existing emoji data');
+
+      await assert.rejects(
+        () => updateEmojiData({
+          outputFile,
+          fetchTextImpl: async (url) => (
+            url.endsWith('.xml') ? SAMPLE_CLDR_XML : '<html><body>Maintenance</body></html>'
+          )
+        }),
+        /No emojis parsed/
+      );
+      assert.strictEqual(fs.readFileSync(outputFile, 'utf8'), 'existing emoji data');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
