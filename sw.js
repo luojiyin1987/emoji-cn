@@ -1,8 +1,9 @@
 const CACHE_PREFIX = 'emoji-cn-';
-const CACHE_NAME = `${CACHE_PREFIX}v11`;
+const CACHE_NAME = `${CACHE_PREFIX}v12`;
 const STATIC_CACHE_URLS = [
   './',
   './index.html',
+  './favicon.ico',
   './static/css/style.css',
   './static/js/categories.js',
   './static/js/search.js',
