@@ -24,19 +24,19 @@
 
     <main>
         <div class="search-container">
-            <input type="text" id="searchEmoji" placeholder="搜索表情符号、分类或拼音...">
+            <input type="search" id="searchEmoji" placeholder="搜索表情符号、分类或拼音..." aria-label="搜索表情符号、分类或拼音">
         </div>
 
-        <div class="categories">
-            <button class="category-btn active" data-category="all">全部</button>
-            <button class="category-btn" data-category="smileys">表情</button>
-            <button class="category-btn" data-category="people">人物</button>
-            <button class="category-btn" data-category="nature">动物</button>
-            <button class="category-btn" data-category="food">食物</button>
-            <button class="category-btn" data-category="activities">活动</button>
-            <button class="category-btn" data-category="travel">旅行</button>
-            <button class="category-btn" data-category="objects">物品</button>
-            <button class="category-btn" data-category="symbols">符号</button>
+        <div class="categories" role="group" aria-label="表情分类">
+            <button type="button" class="category-btn active" data-category="all" aria-pressed="true">全部</button>
+            <button type="button" class="category-btn" data-category="smileys" aria-pressed="false">表情</button>
+            <button type="button" class="category-btn" data-category="people" aria-pressed="false">人物</button>
+            <button type="button" class="category-btn" data-category="nature" aria-pressed="false">动物</button>
+            <button type="button" class="category-btn" data-category="food" aria-pressed="false">食物</button>
+            <button type="button" class="category-btn" data-category="activities" aria-pressed="false">活动</button>
+            <button type="button" class="category-btn" data-category="travel" aria-pressed="false">旅行</button>
+            <button type="button" class="category-btn" data-category="objects" aria-pressed="false">物品</button>
+            <button type="button" class="category-btn" data-category="symbols" aria-pressed="false">符号</button>
         </div>
 
         <div id="emoji-container">
@@ -49,10 +49,10 @@
     </main>
 
     <footer>
-        <p>点击表情符号即可复制 • <a href="https://github.com/luojiyin1987/emoji-cn" target="_blank">在GitHub上查看源码</a></p>
+        <p>点击表情符号即可复制 • <a href="https://github.com/luojiyin1987/emoji-cn" target="_blank" rel="noopener noreferrer">在GitHub上查看源码</a></p>
     </footer>
 
-    <div id="copy-notification" class="hidden">已复制!</div>
+    <div id="copy-notification" class="hidden" role="status" aria-live="polite">已复制!</div>
 
     <script type="module" src="static/js/main.js"></script>
     <script>
