@@ -1,6 +1,16 @@
-const { describe, it } = require('node:test');
-const assert = require('node:assert/strict');
-const { buildPinyinIndex } = require('./build_pinyin.js');
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  buildPinyinIndex,
+  enrichEmojiData,
+  compactEmojiData,
+  expandEmojiData,
+  formatEmojiDataModule,
+  writeFileAtomically
+} from './build_pinyin.js';
 
 const cases = [
   {
@@ -104,4 +114,99 @@ describe('buildPinyinIndex', () => {
       assert.deepStrictEqual(result, expected);
     });
   }
+});
+
+describe('compactEmojiData / expandEmojiData', () => {
+  it('deduplicates categories and subCategories and round-trips losslessly', () => {
+    const raw = {
+      smileys: [
+        { emoji: '😀', keywords: '嘿嘿', category: '表情与情感', subCategory: '笑脸' },
+        { emoji: '😃', keywords: '哈哈', category: '表情与情感', subCategory: '笑脸' }
+      ],
+      people: [
+        { emoji: '👋', keywords: '挥手', category: '人物', subCategory: 'hand-fingers-open' }
+      ]
+    };
+
+    const count = enrichEmojiData(raw);
+    assert.strictEqual(count, 3);
+
+    const compact = compactEmojiData(raw);
+    assert.strictEqual(compact.version, 2);
+    assert.deepStrictEqual(compact.categories, {
+      smileys: ['表情与情感', 'biao qing yu qing gan'],
+      people: ['人物', 'ren wu']
+    });
+    assert.deepStrictEqual(compact.subCategories, [
+      ['笑脸', 'xiao lian'],
+      ['hand-fingers-open', null]
+    ]);
+    assert.deepStrictEqual(compact.items, {
+      smileys: [
+        ['😀', '嘿嘿', 0, 'hei hei'],
+        ['😃', '哈哈', 0, 'ha ha']
+      ],
+      people: [
+        ['👋', '挥手', 1, 'hui shou']
+      ]
+    });
+
+    const formatted = formatEmojiDataModule(compact, '2026-01-01T00:00:00.000Z');
+    const parsed = JSON.parse(formatted.slice(formatted.indexOf('{'), formatted.lastIndexOf('}') + 1));
+    assert.deepStrictEqual(parsed, compact);
+
+    const expanded = expandEmojiData(parsed);
+    assert.deepStrictEqual(expanded, {
+      smileys: [
+        { emoji: '😀', keywords: '嘿嘿', category: '表情与情感', subCategory: '笑脸' },
+        { emoji: '😃', keywords: '哈哈', category: '表情与情感', subCategory: '笑脸' }
+      ],
+      people: [
+        { emoji: '👋', keywords: '挥手', category: '人物', subCategory: 'hand-fingers-open' }
+      ]
+    });
+  });
+});
+
+describe('writeFileAtomically', () => {
+  it('replaces target file atomically without leaving temporary files behind', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emoji-cn-atomic-'));
+    const targetFile = path.join(tmpDir, 'emoji-data.js');
+
+    try {
+      fs.writeFileSync(targetFile, 'old content', 'utf8');
+      writeFileAtomically(targetFile, 'new content');
+
+      assert.strictEqual(fs.readFileSync(targetFile, 'utf8'), 'new content');
+      assert.deepStrictEqual(fs.readdirSync(tmpDir), ['emoji-data.js']);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves existing file and removes temporary file when write fails midway', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emoji-cn-atomic-fail-'));
+    const targetFile = path.join(tmpDir, 'emoji-data.js');
+
+    try {
+      fs.writeFileSync(targetFile, 'original intact content', 'utf8');
+
+      assert.throws(
+        () => writeFileAtomically(targetFile, 'partial content', {
+          writeFileSync(tempPath) {
+            fs.writeFileSync(tempPath, 'truncated', 'utf8');
+            throw new Error('EFBIG: file too large');
+          },
+          renameSync: fs.renameSync,
+          rmSync: fs.rmSync
+        }),
+        /EFBIG/
+      );
+
+      assert.strictEqual(fs.readFileSync(targetFile, 'utf8'), 'original intact content');
+      assert.deepStrictEqual(fs.readdirSync(tmpDir), ['emoji-data.js']);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

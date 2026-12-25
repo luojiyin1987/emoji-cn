@@ -1,12 +1,42 @@
-const fs = require('fs');
-const path = require('path');
-const axios = require('axios');
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { enrichEmojiData, writeEmojiData } from './build_pinyin.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const OUTPUT_FILE = path.join(__dirname, '../static/js/emoji-data.js');
 const UNICODE_URL = 'https://unicode.org/Public/emoji/latest/emoji-test.txt';
 const CLDR_ZH_URL = 'https://raw.githubusercontent.com/unicode-org/cldr/main/common/annotations/zh.xml';
+const FETCH_TIMEOUT_MS = 30_000;
 
-const chineseAnnotations = new Map();
+const CATEGORY_DEFINITIONS = {
+    'Smileys & Emotion': { key: 'smileys', label: '表情与情感' },
+    'People & Body': { key: 'people', label: '人物' },
+    'Animals & Nature': { key: 'nature', label: '动物与自然' },
+    'Food & Drink': { key: 'food', label: '食物与饮料' },
+    'Activities': { key: 'activities', label: '活动' },
+    'Travel & Places': { key: 'travel', label: '旅行与地点' },
+    'Objects': { key: 'objects', label: '物品' },
+    'Symbols': { key: 'symbols', label: '符号' }
+};
+
+const SUB_CATEGORY_MAP = {
+    'face-smiling': '笑脸',
+    'face-affection': '喜爱',
+    'face-tongue': '吐舌',
+    'face-hand': '捂脸',
+    'face-neutral-skeptical': '中性',
+    'face-sleepy': '困倦',
+    'face-unwell': '不适',
+    'face-hat': '帽子',
+    'face-glasses': '眼镜',
+    'face-concerned': '担心',
+    'face-negative': '消极',
+    'face-costume': '装扮',
+    'cat-face': '猫脸',
+    'monkey-face': '猴脸',
+    'emotion': '情感'
+};
 
 const englishToChinese = {
     'smiling face': '笑脸',
@@ -119,6 +149,11 @@ const englishToChinese = {
     'speak-no-evil monkey': '非礼勿言猴子'
 };
 
+// Sort longest phrases first so specific names win over shorter prefixes
+// (e.g. "smiling face with heart-eyes" before "smiling face").
+const sortedEnglishEntries = Object.entries(englishToChinese)
+    .sort(([a], [b]) => b.length - a.length);
+
 const skinToneMap = {
     'light skin tone': '浅肤色',
     'medium-light skin tone': '中浅肤色',
@@ -224,12 +259,24 @@ const subCategoryFallback = {
     'family': '家庭'
 };
 
+const XML_ENTITIES = {
+    '&amp;': '&',
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&apos;': "'"
+};
+
 function hasEnglish(text) {
     return /[a-zA-Z]/.test(text);
 }
 
 function escapeRegex(str) {
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function decodeXmlEntities(text) {
+    return String(text || '').replace(/&(amp|lt|gt|quot|apos);/g, (entity) => XML_ENTITIES[entity] || entity);
 }
 
 function translateWithWordBoundary(text, map) {
@@ -239,6 +286,15 @@ function translateWithWordBoundary(text, map) {
         result = result.replace(regex, chn);
     }
     return result;
+}
+
+export function parseEmojiDescription(descriptionPart) {
+    const trimmed = String(descriptionPart || '').trim();
+    const versionMatch = trimmed.match(/\bE\d+\.\d+\s+(.*)$/);
+    if (versionMatch) {
+        return versionMatch[1].trim();
+    }
+    return trimmed;
 }
 
 function cleanupKeywords(text) {
@@ -260,7 +316,7 @@ function translateSkinTone(text) {
     return result;
 }
 
-function translateKeywords(englishDesc, subCategory) {
+export function translateKeywords(englishDesc, rawSubGroup = '') {
     let text = cleanupKeywords(englishDesc.toLowerCase().trim());
 
     text = translateSkinTone(text);
@@ -277,7 +333,7 @@ function translateKeywords(englishDesc, subCategory) {
     if (!hasEnglish(text)) return text;
 
     for (const [key, fallback] of Object.entries(subCategoryFallback)) {
-        if (subCategory && subCategory.includes(key)) {
+        if (rawSubGroup && rawSubGroup.includes(key)) {
             return fallback;
         }
     }
@@ -285,94 +341,87 @@ function translateKeywords(englishDesc, subCategory) {
     return text;
 }
 
-function getChineseDescription(emoji, englishDescription, subCategory) {
-    const annotation = chineseAnnotations.get(emoji);
+export function getChineseDescription(emoji, englishDescription, rawSubGroup = '', annotations = new Map()) {
+    const annotation = annotations.get(emoji);
     if (annotation) {
         const desc = annotation.tts || annotation.keywords.join('、');
         if (desc) return desc;
     }
 
-    const normalized = englishDescription.toLowerCase().trim();
-    if (englishToChinese[normalized]) {
+    const normalized = parseEmojiDescription(englishDescription).toLowerCase().trim();
+    if (Object.prototype.hasOwnProperty.call(englishToChinese, normalized)) {
         return englishToChinese[normalized];
     }
 
-    for (const [eng, chn] of Object.entries(englishToChinese)) {
+    for (const [eng, chn] of sortedEnglishEntries) {
         if (normalized.includes(eng)) {
             return chn;
         }
     }
 
-    return translateKeywords(englishDescription, subCategory || '');
+    return translateKeywords(normalized, rawSubGroup);
 }
 
-async function fetchUnicodeData() {
-    try {
-        console.log('Fetching Unicode emoji data...');
-        const response = await axios.get(UNICODE_URL);
-        return response.data;
-    } catch (error) {
-        console.error('Error fetching Unicode data:', error);
-        return null;
-    }
-}
+export function parseChineseAnnotations(xml) {
+    const annotations = new Map();
+    const annotationRegex = /<annotation cp="([^"]+)"(?:\s+type="tts")?>(.*?)<\/annotation>/g;
+    let match;
 
-async function fetchChineseAnnotations() {
-    try {
-        console.log('Fetching Chinese annotations...');
-        const response = await axios.get(CLDR_ZH_URL);
-        const xml = response.data;
+    while ((match = annotationRegex.exec(xml)) !== null) {
+        const [fullMatch, rawEmoji, rawDescription] = match;
+        const emoji = decodeXmlEntities(rawEmoji);
+        const description = decodeXmlEntities(rawDescription);
 
-        const annotationRegex = /<annotation cp="([^"]+)"(?:\s+type="tts")?>(.*?)<\/annotation>/g;
-        let match;
-
-        while ((match = annotationRegex.exec(xml)) !== null) {
-            const [_, emoji, description] = match;
-
-            if (!chineseAnnotations.has(emoji)) {
-                chineseAnnotations.set(emoji, {
-                    tts: '',
-                    keywords: []
-                });
-            }
-
-            const entry = chineseAnnotations.get(emoji);
-            if (match[0].includes('type="tts"')) {
-                entry.tts = description;
-            } else {
-                entry.keywords = description.split('|').map((k) => k.trim());
-            }
+        if (!annotations.has(emoji)) {
+            annotations.set(emoji, {
+                tts: '',
+                keywords: []
+            });
         }
 
-        console.log(`Loaded ${chineseAnnotations.size} Chinese annotations`);
-    } catch (error) {
-        console.error('Error fetching Chinese annotations:', error);
+        const entry = annotations.get(emoji);
+        if (fullMatch.includes('type="tts"')) {
+            entry.tts = description;
+        } else {
+            entry.keywords = description.split('|').map((k) => k.trim()).filter(Boolean);
+        }
     }
+
+    return annotations;
 }
 
-async function processUnicodeData(data) {
+export function mapCategory(unicodeCategory) {
+    return Object.prototype.hasOwnProperty.call(CATEGORY_DEFINITIONS, unicodeCategory)
+        ? CATEGORY_DEFINITIONS[unicodeCategory].label
+        : unicodeCategory;
+}
+
+export function mapSubCategory(subCategory) {
+    return Object.prototype.hasOwnProperty.call(SUB_CATEGORY_MAP, subCategory)
+        ? SUB_CATEGORY_MAP[subCategory]
+        : subCategory;
+}
+
+export function getCategoryKey(unicodeCategory) {
+    return Object.prototype.hasOwnProperty.call(CATEGORY_DEFINITIONS, unicodeCategory)
+        ? CATEGORY_DEFINITIONS[unicodeCategory].key
+        : undefined;
+}
+
+export function processUnicodeData(data, annotations = new Map()) {
     if (!data) {
-        console.error('No Unicode data provided');
-        return null;
+        throw new Error('No Unicode data provided');
     }
 
-    const emojiData = {
-        smileys: [],
-        people: [],
-        nature: [],
-        food: [],
-        activities: [],
-        travel: [],
-        objects: [],
-        symbols: []
-    };
+    const emojiData = Object.fromEntries(
+        Object.values(CATEGORY_DEFINITIONS).map(({ key }) => [key, []])
+    );
 
     const lines = data.split('\n');
     let currentGroup = '';
     let currentSubGroup = '';
 
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
+    for (const line of lines) {
         if (!line || line.trim() === '') continue;
 
         if (line.startsWith('# group:')) {
@@ -385,121 +434,88 @@ async function processUnicodeData(data) {
             continue;
         }
 
-        if (line.includes('; fully-qualified')) {
-            try {
-                const parts = line.split(';');
-                if (parts.length < 2) continue;
+        if (!line.includes('; fully-qualified')) continue;
 
-                const codePointPart = parts[0].trim();
-                const descriptionPart = parts[1].split('#')[1];
+        const parts = line.split(';');
+        if (parts.length < 2) continue;
 
-                if (!codePointPart || !descriptionPart) continue;
+        const codePointPart = parts[0].trim();
+        const hashIndex = parts[1].indexOf('#');
+        const descriptionPart = hashIndex === -1 ? '' : parts[1].slice(hashIndex + 1);
+        if (!codePointPart || !descriptionPart.trim()) continue;
 
-                const codePoints = codePointPart.split(' ')
-                    .filter((cp) => cp.trim() !== '')
-                    .map((cp) => parseInt(cp, 16));
+        const codePoints = codePointPart
+            .split(' ')
+            .filter((cp) => cp.trim() !== '')
+            .map((cp) => parseInt(cp, 16));
 
-                if (codePoints.length === 0) continue;
+        if (codePoints.length === 0 || codePoints.some((cp) => Number.isNaN(cp))) continue;
 
-                const emoji = String.fromCodePoint(...codePoints);
-                const description = descriptionPart.trim();
-                const subCategory = mapSubCategory(currentSubGroup);
-                const keywords = getChineseDescription(emoji, description, subCategory);
-                const category = mapCategory(currentGroup);
+        const emoji = String.fromCodePoint(...codePoints);
+        const englishName = parseEmojiDescription(descriptionPart);
+        const subCategory = mapSubCategory(currentSubGroup);
+        const keywords = getChineseDescription(emoji, englishName, currentSubGroup, annotations);
+        const category = mapCategory(currentGroup);
 
-                const emojiEntry = {
-                    emoji: emoji,
-                    keywords: keywords,
-                    category: category,
-                    subCategory: subCategory
-                };
-
-                const categoryKey = getCategoryKey(currentGroup);
-                if (categoryKey && emojiData[categoryKey]) {
-                    emojiData[categoryKey].push(emojiEntry);
-                }
-            } catch (error) {
-                console.error('Error parsing emoji line:', error);
-                continue;
-            }
+        const categoryKey = getCategoryKey(currentGroup);
+        if (categoryKey && Object.prototype.hasOwnProperty.call(emojiData, categoryKey)) {
+            emojiData[categoryKey].push({
+                emoji,
+                keywords,
+                category,
+                subCategory
+            });
         }
     }
 
     return emojiData;
 }
 
-function mapCategory(unicodeCategory) {
-    const categoryMap = {
-        'Smileys & Emotion': '表情与情感',
-        'People & Body': '人物',
-        'Animals & Nature': '动物与自然',
-        'Food & Drink': '食物与饮料',
-        'Travel & Places': '旅行与地点',
-        'Activities': '活动',
-        'Objects': '物品',
-        'Symbols': '符号'
-    };
-    return categoryMap[unicodeCategory] || unicodeCategory;
-}
-
-function mapSubCategory(subCategory) {
-    const subCategoryMap = {
-        'face-smiling': '笑脸',
-        'face-affection': '喜爱',
-        'face-tongue': '吐舌',
-        'face-hand': '捂脸',
-        'face-neutral-skeptical': '中性',
-        'face-sleepy': '困倦',
-        'face-unwell': '不适',
-        'face-hat': '帽子',
-        'face-glasses': '眼镜',
-        'face-concerned': '担心',
-        'face-negative': '消极',
-        'face-costume': '装扮',
-        'cat-face': '猫脸',
-        'monkey-face': '猴脸',
-        'emotion': '情感'
-    };
-    return subCategoryMap[subCategory] || subCategory;
-}
-
-function getCategoryKey(unicodeCategory) {
-    const categoryKeyMap = {
-        'Smileys & Emotion': 'smileys',
-        'People & Body': 'people',
-        'Animals & Nature': 'nature',
-        'Food & Drink': 'food',
-        'Activities': 'activities',
-        'Travel & Places': 'travel',
-        'Objects': 'objects',
-        'Symbols': 'symbols'
-    };
-    return categoryKeyMap[unicodeCategory];
-}
-
-async function updateEmojiData() {
-    try {
-        await fetchChineseAnnotations();
-
-        const unicodeData = await fetchUnicodeData();
-        if (!unicodeData) {
-            throw new Error('Failed to fetch Unicode data');
-        }
-
-        console.log('Processing emoji data...');
-        const processedData = await processUnicodeData(unicodeData);
-        if (!processedData) {
-            throw new Error('Failed to process emoji data');
-        }
-
-        const fileContent = `// 自动生成的emoji数据 - ${new Date().toISOString()}\nexport const emojiData = ${JSON.stringify(processedData, null, 2)};\n`;
-
-        fs.writeFileSync(OUTPUT_FILE, fileContent, 'utf8');
-        console.log('Emoji data has been updated successfully!');
-
-    } catch (error) {
-        console.error('Error updating emoji data:', error);
+async function fetchText(url) {
+    const response = await fetch(url, {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+        throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`);
     }
+    return response.text();
 }
 
-updateEmojiData().catch(console.error);
+export async function updateEmojiData({
+    fetchTextImpl = fetchText,
+    outputFile = OUTPUT_FILE
+} = {}) {
+    console.log('Fetching Chinese annotations and Unicode emoji data...');
+    const [cldrXml, unicodeData] = await Promise.all([
+        fetchTextImpl(CLDR_ZH_URL),
+        fetchTextImpl(UNICODE_URL)
+    ]);
+
+    const annotations = parseChineseAnnotations(cldrXml);
+    if (annotations.size === 0) {
+        throw new Error('No Chinese annotations parsed from CLDR response');
+    }
+    console.log(`Loaded ${annotations.size} Chinese annotations`);
+
+    console.log('Processing emoji data and building pinyin index...');
+    const processedData = processUnicodeData(unicodeData, annotations);
+    const count = enrichEmojiData(processedData);
+    if (count === 0) {
+        throw new Error('No emojis parsed from Unicode response');
+    }
+
+    writeEmojiData(processedData, outputFile);
+    console.log(`Updated ${count} emojis with pinyin index successfully!`);
+    return count;
+}
+
+function isMainModule(metaUrl) {
+    return Boolean(process.argv[1]) && pathToFileURL(path.resolve(process.argv[1])).href === metaUrl;
+}
+
+if (isMainModule(import.meta.url)) {
+    updateEmojiData().catch((error) => {
+        console.error('Error updating emoji data:', error.message);
+        process.exit(1);
+    });
+}

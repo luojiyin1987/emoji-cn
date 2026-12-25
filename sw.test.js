@@ -1,9 +1,11 @@
-const { describe, it } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SW_PATH = path.join(__dirname, 'sw.js');
 const SW_SOURCE = fs.readFileSync(SW_PATH, 'utf8');
 
@@ -139,7 +141,7 @@ describe('sw.js', () => {
     await harness.dispatchLifecycle('install');
 
     const [cacheName] = [...harness.cacheStore.keys()];
-    assert.strictEqual(cacheName, 'emoji-cn-v7');
+    assert.strictEqual(cacheName, 'emoji-cn-v8');
 
     const cachedUrls = [...harness.cacheStore.get(cacheName).keys()];
     assert.ok(cachedUrls.includes('https://example.com/'));
@@ -154,12 +156,12 @@ describe('sw.js', () => {
 
   it('removes only old emoji-cn caches and preserves unrelated app caches on activate', async () => {
     const harness = createSwHarness();
-    harness.cacheStore.set('emoji-cn-v6', new Map());
+    harness.cacheStore.set('emoji-cn-v7', new Map());
     harness.cacheStore.set('other-app-v1', new Map([['https://example.com/other-app/', { source: 'other' }]]));
     await harness.dispatchLifecycle('install');
     await harness.dispatchLifecycle('activate');
 
-    assert.deepStrictEqual([...harness.cacheStore.keys()].sort(), ['emoji-cn-v7', 'other-app-v1']);
+    assert.deepStrictEqual([...harness.cacheStore.keys()].sort(), ['emoji-cn-v8', 'other-app-v1']);
     assert.strictEqual(harness.getFlags().claimCalled, true);
   });
 

@@ -291,4 +291,40 @@ describe('createEmojiCatalog', () => {
             total: 0
         });
     });
+
+    it('loads v2 compact emoji data with identical searchData and ranking', () => {
+        const compactData = {
+            version: 2,
+            categories: {
+                smileys: ['表情与情感', 'biao qing yu qing gan'],
+                people: ['人物', 'ren wu']
+            },
+            subCategories: [
+                ['笑脸', 'xiao lian'],
+                ['person-gesture', null]
+            ],
+            items: {
+                smileys: [
+                    ['😀', '嘿嘿', 0, 'hei hei'],
+                    ['😃', '哈哈', 0, 'ha ha'],
+                    ['😊', '笑脸', 0, 'xiao lian']
+                ],
+                people: [
+                    ['😁', '开心', 1, 'kai xin']
+                ]
+            }
+        };
+
+        const v1Indexed = indexEmojiData(rawData);
+        const v2Indexed = indexEmojiData(compactData);
+
+        assert.deepStrictEqual(v2Indexed.smileys[0].searchData, v1Indexed.smileys[0].searchData);
+        assert.deepStrictEqual(v2Indexed.smileys[2].searchData, v1Indexed.smileys[2].searchData);
+        assert.strictEqual(v2Indexed.people[0].searchData.subCategory.pinyin, null);
+
+        const catalog = createEmojiCatalog(compactData);
+        assert.deepStrictEqual(catalog.query('all', 'hh').map(e => e.emoji), ['😀', '😃']);
+        assert.strictEqual(catalog.query('all', '笑')[0].emoji, '😊');
+        assert.strictEqual(catalog.query('people', 'kaixin')[0].emoji, '😁');
+    });
 });
