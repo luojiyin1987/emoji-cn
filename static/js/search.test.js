@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalize, buildIndex, buildSearchData, indexEmojiData, score, search } from './search.js';
+import { normalize, buildIndex, buildSearchData, indexEmojiData, score, search, createEmojiCatalog } from './search.js';
 
 const emojiA = {
     emoji: '😀',
@@ -224,5 +224,71 @@ describe('indexEmojiData', () => {
         assert.ok('searchData' in result.people[0]);
         assert.ok(result.smileys[0].searchData.keyword);
         assert.strictEqual(result.smileys[0].emoji, '😀');
+    });
+});
+
+describe('createEmojiCatalog', () => {
+    const rawData = {
+        smileys: [emojiA, emojiB, emojiD],
+        people: [emojiC]
+    };
+
+    it('queries all categories and specific categories', () => {
+        const catalog = createEmojiCatalog(rawData);
+
+        assert.strictEqual(catalog.query('all', '').length, 4);
+        assert.strictEqual(catalog.query('smileys', '').length, 3);
+        assert.strictEqual(catalog.query('people', '').length, 1);
+        assert.strictEqual(catalog.query('people', 'kaixin')[0].emoji, '😁');
+        assert.strictEqual(catalog.query('smileys', 'kaixin').length, 0);
+    });
+
+    it('returns empty array for unknown or prototype-keyed categories', () => {
+        const catalog = createEmojiCatalog(rawData);
+
+        assert.deepStrictEqual(catalog.query('nonexistent', ''), []);
+        assert.deepStrictEqual(catalog.query('constructor', ''), []);
+        assert.deepStrictEqual(catalog.query('__proto__', ''), []);
+        assert.deepStrictEqual(catalog.query('toString', ''), []);
+    });
+
+    it('reuses cached query result across pages and equivalent normalized terms', () => {
+        const catalog = createEmojiCatalog(rawData);
+
+        const first = catalog.query('all', 'hh');
+        const second = catalog.query('all', '  HH  ');
+        assert.strictEqual(first, second);
+        assert.strictEqual(first.length, 2);
+
+        const afterCategoryChange = catalog.query('smileys', 'hh');
+        assert.notStrictEqual(afterCategoryChange, first);
+    });
+
+    it('paginates results with accurate hasMore and total', () => {
+        const catalog = createEmojiCatalog(rawData);
+
+        const page1 = catalog.getPage('all', '', 1, 2);
+        assert.deepStrictEqual(page1.items.map(e => e.emoji), ['😀', '😃']);
+        assert.strictEqual(page1.hasMore, true);
+        assert.strictEqual(page1.total, 4);
+
+        const page2 = catalog.getPage('all', '', 2, 2);
+        assert.deepStrictEqual(page2.items.map(e => e.emoji), ['😊', '😁']);
+        assert.strictEqual(page2.hasMore, false);
+        assert.strictEqual(page2.total, 4);
+
+        const empty = catalog.getPage('all', 'zzz', 1, 2);
+        assert.deepStrictEqual(empty.items, []);
+        assert.strictEqual(empty.hasMore, false);
+        assert.strictEqual(empty.total, 0);
+    });
+
+    it('handles empty data and invalid pagination bounds gracefully', () => {
+        const emptyCatalog = createEmojiCatalog(null);
+        assert.deepStrictEqual(emptyCatalog.getPage('all', '', 0, -5), {
+            items: [],
+            hasMore: false,
+            total: 0
+        });
     });
 });

@@ -1,5 +1,5 @@
 import { emojiData } from './emoji-data.js';
-import { indexEmojiData, search } from './search.js';
+import { createEmojiCatalog } from './search.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     const emojiContainer = document.getElementById('emoji-container');
@@ -9,80 +9,116 @@ document.addEventListener('DOMContentLoaded', () => {
     const loadingIndicator = document.getElementById('loading-indicator');
 
     const PAGE_SIZE = 50;
+    const catalog = createEmojiCatalog(emojiData);
+
     let currentPage = 1;
     let currentCategory = 'all';
     let currentSearchTerm = '';
     let isLoading = false;
     let hasMoreEmojis = true;
-    let searchRequestId = 0;
-    const searchableEmojiData = indexEmojiData(emojiData);
-    const allEmojis = Object.values(searchableEmojiData).flat();
+    let renderFrameId = null;
+    let searchTimeout = null;
+    let hideNotificationTimer = null;
+    let fadeNotificationTimer = null;
+
+    const scrollSentinel = document.createElement('div');
+    scrollSentinel.setAttribute('aria-hidden', 'true');
+    emojiContainer.after(scrollSentinel);
+
+    const scrollObserver = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+            loadNextPage();
+        }
+    }, { rootMargin: '200px 0px' });
 
     function initializeCategoryButtons() {
-        categoryButtons.forEach(button => {
+        categoryButtons.forEach((button) => {
             button.addEventListener('click', () => {
-                categoryButtons.forEach(btn => btn.classList.remove('active'));
+                const nextCategory = button.dataset.category;
+                if (nextCategory === currentCategory) return;
+
+                categoryButtons.forEach((btn) => btn.classList.remove('active'));
                 button.classList.add('active');
-                currentCategory = button.dataset.category;
+                currentCategory = nextCategory;
                 resetAndDisplay();
             });
         });
     }
 
+    function cancelPendingRender() {
+        if (renderFrameId !== null) {
+            cancelAnimationFrame(renderFrameId);
+            renderFrameId = null;
+        }
+        isLoading = false;
+        loadingIndicator.classList.add('hidden');
+    }
+
     function resetAndDisplay() {
+        cancelPendingRender();
+        scrollObserver.unobserve(scrollSentinel);
         currentPage = 1;
         hasMoreEmojis = true;
         emojiContainer.innerHTML = '';
         displayEmojis();
     }
 
+    function loadNextPage() {
+        if (isLoading || !hasMoreEmojis) return;
+        currentPage++;
+        displayEmojis();
+    }
+
+    function createEmojiElement(item) {
+        const emojiDiv = document.createElement('div');
+        emojiDiv.className = 'emoji-item';
+
+        const emojiSpan = document.createElement('span');
+        emojiSpan.className = 'emoji-char';
+        emojiSpan.textContent = item.emoji;
+
+        const keywordSpan = document.createElement('span');
+        keywordSpan.className = 'emoji-keyword';
+        keywordSpan.textContent = item.keywords;
+
+        emojiDiv.appendChild(emojiSpan);
+        emojiDiv.appendChild(keywordSpan);
+        emojiDiv.dataset.emoji = item.emoji;
+        return emojiDiv;
+    }
+
     function displayEmojis() {
         if (isLoading || !hasMoreEmojis) return;
 
         isLoading = true;
+        scrollObserver.unobserve(scrollSentinel);
         loadingIndicator.classList.remove('hidden');
 
-        let emojisToShow = [];
+        const page = currentPage;
+        const { items: pageEmojis, hasMore } = catalog.getPage(
+            currentCategory,
+            currentSearchTerm,
+            page,
+            PAGE_SIZE
+        );
 
-        if (currentCategory === 'all') {
-            emojisToShow = allEmojis;
-        } else {
-            emojisToShow = searchableEmojiData[currentCategory] || [];
-        }
+        hasMoreEmojis = hasMore;
 
-        emojisToShow = search(emojisToShow, currentSearchTerm);
+        renderFrameId = requestAnimationFrame(() => {
+            renderFrameId = null;
 
-        const startIndex = (currentPage - 1) * PAGE_SIZE;
-        const endIndex = startIndex + PAGE_SIZE;
-        const pageEmojis = emojisToShow.slice(startIndex, endIndex);
-
-        hasMoreEmojis = endIndex < emojisToShow.length;
-
-        requestAnimationFrame(() => {
             const fragment = document.createDocumentFragment();
-            pageEmojis.forEach(emojiData => {
-                const emojiDiv = document.createElement('div');
-                emojiDiv.className = 'emoji-item';
-
-                const emojiSpan = document.createElement('span');
-                emojiSpan.className = 'emoji-char';
-                emojiSpan.textContent = emojiData.emoji;
-
-                const keywordSpan = document.createElement('span');
-                keywordSpan.className = 'emoji-keyword';
-                keywordSpan.textContent = emojiData.keywords;
-
-                emojiDiv.appendChild(emojiSpan);
-                emojiDiv.appendChild(keywordSpan);
-                emojiDiv.dataset.emoji = emojiData.emoji;
-                fragment.appendChild(emojiDiv);
+            pageEmojis.forEach((item) => {
+                fragment.appendChild(createEmojiElement(item));
             });
             emojiContainer.appendChild(fragment);
 
             isLoading = false;
             loadingIndicator.classList.add('hidden');
 
-            if (!hasMoreEmojis && currentPage > 1) {
+            if (hasMoreEmojis) {
+                scrollObserver.observe(scrollSentinel);
+            } else if (page > 1) {
                 const endMessage = document.createElement('div');
                 endMessage.className = 'end-message';
                 endMessage.textContent = '已经到底啦 ~';
@@ -95,7 +131,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(emoji).then(() => {
                 onCopySuccess();
-            }).catch(err => {
+            }).catch((err) => {
                 console.error('Clipboard API failed: ', err);
                 fallbackCopy(emoji);
             });
@@ -128,74 +164,29 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function showCopyNotification() {
+        clearTimeout(hideNotificationTimer);
+        clearTimeout(fadeNotificationTimer);
+
         copyNotification.classList.remove('hidden');
         copyNotification.classList.add('show');
 
-        setTimeout(() => {
+        hideNotificationTimer = setTimeout(() => {
             copyNotification.classList.remove('show');
-            setTimeout(() => {
+            fadeNotificationTimer = setTimeout(() => {
                 copyNotification.classList.add('hidden');
             }, 300);
         }, 1000);
     }
 
-    let searchTimeout;
     searchInput.addEventListener('input', (e) => {
         clearTimeout(searchTimeout);
-        const requestId = ++searchRequestId;
+        const nextSearchTerm = e.target.value.trim();
         searchTimeout = setTimeout(() => {
-            const nextSearchTerm = e.target.value.trim();
-            if (requestId !== searchRequestId) return;
+            if (nextSearchTerm === currentSearchTerm) return;
             currentSearchTerm = nextSearchTerm;
             resetAndDisplay();
         }, 300);
     });
-
-    function handleScroll() {
-        if (isLoading || !hasMoreEmojis) return;
-
-        const windowHeight = window.innerHeight;
-        const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
-        const documentHeight = Math.max(
-            document.body.scrollHeight,
-            document.documentElement.scrollHeight,
-            document.body.offsetHeight,
-            document.documentElement.offsetHeight,
-            document.body.clientHeight,
-            document.documentElement.clientHeight
-        );
-
-        if (windowHeight + scrollTop >= documentHeight - 100) {
-            currentPage++;
-            displayEmojis();
-        }
-    }
-
-    function throttle(func, limit) {
-        let inThrottle;
-        return function(...args) {
-            if (!inThrottle) {
-                func(...args);
-                inThrottle = true;
-                setTimeout(() => inThrottle = false, limit);
-            }
-        };
-    }
-
-    window.addEventListener('scroll', throttle(handleScroll, 100));
-
-    let touchStartY = 0;
-    window.addEventListener('touchstart', (e) => {
-        touchStartY = e.touches[0].pageY;
-    }, { passive: true });
-
-    window.addEventListener('touchmove', throttle((e) => {
-        const touchEndY = e.touches[0].pageY;
-        if (touchStartY > touchEndY) {
-            handleScroll();
-        }
-        touchStartY = touchEndY;
-    }, 100), { passive: true });
 
     emojiContainer.addEventListener('click', (e) => {
         const item = e.target.closest('.emoji-item');

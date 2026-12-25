@@ -1,8 +1,10 @@
-const CACHE_NAME = 'emoji-cn-v6'; // 更新缓存版本
+const CACHE_PREFIX = 'emoji-cn-';
+const CACHE_NAME = `${CACHE_PREFIX}v7`;
 const STATIC_CACHE_URLS = [
   './',
   './index.html',
   './static/css/style.css',
+  './static/js/search.js',
   './static/js/main.js',
   './static/js/emoji-data.js',
   './manifest.json',
@@ -10,83 +12,78 @@ const STATIC_CACHE_URLS = [
   './static/icons/icon-512x512.png'
 ];
 
-self.addEventListener('install', event => {
-  // 立即激活新的 Service Worker
+const STATIC_ASSET_PATHNAMES = new Set(
+  STATIC_CACHE_URLS.map((assetUrl) => new URL(assetUrl, self.location.href).pathname)
+);
+
+function matchCurrentCache(request) {
+  return caches.open(CACHE_NAME).then((cache) => cache.match(request));
+}
+
+function cacheResponse(event, request, response) {
+  if (!response || response.status !== 200 || response.type !== 'basic') {
+    return response;
+  }
+  const responseClone = response.clone();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone))
+  );
+  return response;
+}
+
+self.addEventListener('install', (event) => {
   self.skipWaiting();
+
+  const precacheRequests = STATIC_CACHE_URLS.map(
+    (assetUrl) => new Request(new URL(assetUrl, self.location.href).href, { cache: 'reload' })
+  );
 
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(STATIC_CACHE_URLS))
+      .then((cache) => cache.addAll(precacheRequests))
   );
 });
 
-self.addEventListener('activate', event => {
-  // 立即接管所有页面
+self.addEventListener('activate', (event) => {
   event.waitUntil(
     Promise.all([
       self.clients.claim(),
-      // 清除旧版本缓存
-      caches.keys().then(cacheNames => {
-        return Promise.all(
-          cacheNames.map(cacheName => {
-            if (cacheName !== CACHE_NAME) {
-              return caches.delete(cacheName);
-            }
-          })
-        );
-      })
+      caches.keys().then((cacheNames) =>
+        Promise.all(
+          cacheNames
+            .filter((cacheName) => cacheName.startsWith(CACHE_PREFIX) && cacheName !== CACHE_NAME)
+            .map((cacheName) => caches.delete(cacheName))
+        )
+      )
     ])
   );
 });
 
-self.addEventListener('fetch', event => {
-  // 只处理 GET 请求
+self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') {
     return;
   }
 
   const url = new URL(event.request.url);
-  const isStaticAsset = STATIC_CACHE_URLS.some(
-    cacheUrl => url.pathname.endsWith(cacheUrl.replace('./', '/')) ||
-                 event.request.url.includes(cacheUrl.replace('./', ''))
-  );
+  if (url.origin !== self.location.origin) {
+    return;
+  }
 
-  if (isStaticAsset) {
-    // 静态资源：Cache First，回退到网络
+  if (STATIC_ASSET_PATHNAMES.has(url.pathname)) {
     event.respondWith(
-      caches.match(event.request).then(cachedResponse => {
+      matchCurrentCache(event.request).then((cachedResponse) => {
         if (cachedResponse) {
           return cachedResponse;
         }
-        return fetch(event.request).then(response => {
-          if (!response || response.status !== 200 || response.type !== 'basic') {
-            return response;
-          }
-          const responseClone = response.clone();
-          caches.open(CACHE_NAME).then(cache => {
-            cache.put(event.request, responseClone);
-          });
-          return response;
-        });
+        return fetch(event.request).then((response) => cacheResponse(event, event.request, response));
       })
     );
-  } else {
-    // 其他请求：Network First，回退到缓存
-    event.respondWith(
-      fetch(event.request)
-        .then(response => {
-          if (!response || response.status !== 200 || response.type !== 'basic') {
-            return response;
-          }
-          const responseClone = response.clone();
-          caches.open(CACHE_NAME).then(cache => {
-            cache.put(event.request, responseClone);
-          });
-          return response;
-        })
-        .catch(() => {
-          return caches.match(event.request);
-        })
-    );
+    return;
   }
+
+  event.respondWith(
+    fetch(event.request)
+      .then((response) => cacheResponse(event, event.request, response))
+      .catch(() => matchCurrentCache(event.request))
+  );
 });

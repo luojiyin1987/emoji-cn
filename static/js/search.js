@@ -153,3 +153,51 @@ export function indexEmojiData(data) {
         ])
     );
 }
+
+export function createEmojiCatalog(data) {
+    const byCategory = indexEmojiData(data || {});
+    const all = Object.values(byCategory).flat();
+
+    let cachedCategory = null;
+    let cachedQuery = null;
+    let cachedResults = null;
+
+    function getCategoryItems(category) {
+        if (!category || category === 'all') return all;
+        return Object.prototype.hasOwnProperty.call(byCategory, category) ? byCategory[category] : [];
+    }
+
+    function query(category = 'all', term = '') {
+        const normalizedCategory = category || 'all';
+        const normalizedQuery = normalize(term);
+
+        if (normalizedCategory === cachedCategory && normalizedQuery === cachedQuery) {
+            return cachedResults;
+        }
+
+        const source = getCategoryItems(normalizedCategory);
+        const results = normalizedQuery ? search(source, normalizedQuery) : source;
+
+        cachedCategory = normalizedCategory;
+        cachedQuery = normalizedQuery;
+        cachedResults = results;
+
+        return results;
+    }
+
+    function getPage(category = 'all', term = '', page = 1, pageSize = 50) {
+        const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+        const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 50;
+        const results = query(category, term);
+        const startIndex = (safePage - 1) * safePageSize;
+        const endIndex = startIndex + safePageSize;
+
+        return {
+            items: results.slice(startIndex, endIndex),
+            hasMore: endIndex < results.length,
+            total: results.length
+        };
+    }
+
+    return { query, getPage };
+}
