@@ -36,7 +36,12 @@ const SUB_CATEGORY_MAP = {
     'face-costume': '装扮',
     'cat-face': '猫脸',
     'monkey-face': '猴脸',
-    'emotion': '情感'
+    'emotion': '情感',
+    'hand-fingers-open': '张开手指',
+    'hand-fingers-partial': '手指手势',
+    'hand-single-finger': '单指手势',
+    'hand-fingers-closed': '握拳',
+    'hands': '双手手势'
 };
 
 const englishToChinese = {

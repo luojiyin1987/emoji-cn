@@ -1,4 +1,4 @@
-// 自动生成的emoji数据 - 2026-12-25T03:15:08.788Z
+// 自动生成的emoji数据 - 2026-12-25T03:27:14.804Z
 export const emojiData = {
   "version": 2,
   "categories": {
@@ -28,11 +28,11 @@ export const emojiData = {
     ["猴脸","hou lian"],
     ["heart",null],
     ["情感","qing gan"],
-    ["hand-fingers-open",null],
-    ["hand-fingers-partial",null],
-    ["hand-single-finger",null],
-    ["hand-fingers-closed",null],
-    ["hands",null],
+    ["张开手指","zhang kai shou zhi"],
+    ["手指手势","shou zhi shou shi"],
+    ["单指手势","dan zhi shou shi"],
+    ["握拳","wo quan"],
+    ["双手手势","shuang shou shou shi"],
     ["hand-prop",null],
     ["body-parts",null],
     ["person",null],
