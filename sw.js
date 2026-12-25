@@ -1,4 +1,5 @@
-const CACHE_NAME = 'emoji-cn-v7';
+const CACHE_PREFIX = 'emoji-cn-';
+const CACHE_NAME = `${CACHE_PREFIX}v7`;
 const STATIC_CACHE_URLS = [
   './',
   './index.html',
@@ -15,6 +16,10 @@ const STATIC_ASSET_PATHNAMES = new Set(
   STATIC_CACHE_URLS.map((assetUrl) => new URL(assetUrl, self.location.href).pathname)
 );
 
+function matchCurrentCache(request) {
+  return caches.open(CACHE_NAME).then((cache) => cache.match(request));
+}
+
 function cacheResponse(event, request, response) {
   if (!response || response.status !== 200 || response.type !== 'basic') {
     return response;
@@ -29,9 +34,13 @@ function cacheResponse(event, request, response) {
 self.addEventListener('install', (event) => {
   self.skipWaiting();
 
+  const precacheRequests = STATIC_CACHE_URLS.map(
+    (assetUrl) => new Request(new URL(assetUrl, self.location.href).href, { cache: 'reload' })
+  );
+
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(STATIC_CACHE_URLS))
+      .then((cache) => cache.addAll(precacheRequests))
   );
 });
 
@@ -42,7 +51,7 @@ self.addEventListener('activate', (event) => {
       caches.keys().then((cacheNames) =>
         Promise.all(
           cacheNames
-            .filter((cacheName) => cacheName !== CACHE_NAME)
+            .filter((cacheName) => cacheName.startsWith(CACHE_PREFIX) && cacheName !== CACHE_NAME)
             .map((cacheName) => caches.delete(cacheName))
         )
       )
@@ -62,7 +71,7 @@ self.addEventListener('fetch', (event) => {
 
   if (STATIC_ASSET_PATHNAMES.has(url.pathname)) {
     event.respondWith(
-      caches.match(event.request).then((cachedResponse) => {
+      matchCurrentCache(event.request).then((cachedResponse) => {
         if (cachedResponse) {
           return cachedResponse;
         }
@@ -75,6 +84,6 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => cacheResponse(event, event.request, response))
-      .catch(() => caches.match(event.request))
+      .catch(() => matchCurrentCache(event.request))
   );
 });

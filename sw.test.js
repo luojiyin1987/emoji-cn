@@ -7,9 +7,21 @@ const vm = require('node:vm');
 const SW_PATH = path.join(__dirname, 'sw.js');
 const SW_SOURCE = fs.readFileSync(SW_PATH, 'utf8');
 
+class MockRequest {
+  constructor(input, init = {}) {
+    this.url = typeof input === 'string' ? input : input.url || String(input);
+    this.cache = init.cache || 'default';
+  }
+}
+
 function createSwHarness({ swUrl = 'https://example.com/sw.js', fetchImpl } = {}) {
   const listeners = new Map();
   const cacheStore = new Map();
+  const precacheRequests = [];
+
+  function resolveKey(request) {
+    return typeof request === 'string' ? new URL(request, swUrl).href : request.url;
+  }
 
   function getOrCreateCache(name) {
     if (!cacheStore.has(name)) {
@@ -17,15 +29,18 @@ function createSwHarness({ swUrl = 'https://example.com/sw.js', fetchImpl } = {}
     }
     const entries = cacheStore.get(name);
     return {
-      async addAll(urls) {
-        for (const u of urls) {
-          const resolved = new URL(u, swUrl).href;
-          entries.set(resolved, { url: resolved, source: 'precache' });
+      async addAll(requests) {
+        for (const req of requests) {
+          precacheRequests.push(req);
+          const resolved = resolveKey(req);
+          entries.set(resolved, { url: resolved, source: 'precache', cacheMode: req.cache });
         }
       },
       async put(request, response) {
-        const key = typeof request === 'string' ? new URL(request, swUrl).href : request.url;
-        entries.set(key, response);
+        entries.set(resolveKey(request), response);
+      },
+      async match(request) {
+        return entries.get(resolveKey(request));
       }
     };
   }
@@ -40,14 +55,8 @@ function createSwHarness({ swUrl = 'https://example.com/sw.js', fetchImpl } = {}
     async delete(name) {
       return cacheStore.delete(name);
     },
-    async match(request) {
-      const key = typeof request === 'string' ? new URL(request, swUrl).href : request.url;
-      for (const entries of cacheStore.values()) {
-        if (entries.has(key)) {
-          return entries.get(key);
-        }
-      }
-      return undefined;
+    async match() {
+      throw new Error('Global caches.match() should not be used; scope lookups to the current app cache');
     }
   };
 
@@ -73,6 +82,7 @@ function createSwHarness({ swUrl = 'https://example.com/sw.js', fetchImpl } = {}
     self,
     caches,
     URL,
+    Request: MockRequest,
     fetch: fetchImpl || (async () => ({
       status: 200,
       type: 'basic',
@@ -116,6 +126,7 @@ function createSwHarness({ swUrl = 'https://example.com/sw.js', fetchImpl } = {}
 
   return {
     cacheStore,
+    precacheRequests,
     dispatchLifecycle,
     dispatchFetch,
     getFlags: () => ({ skipWaitingCalled, claimCalled })
@@ -123,7 +134,7 @@ function createSwHarness({ swUrl = 'https://example.com/sw.js', fetchImpl } = {}
 }
 
 describe('sw.js', () => {
-  it('precaches all core static assets including search.js', async () => {
+  it('precaches all core static assets including search.js with cache: reload', async () => {
     const harness = createSwHarness();
     await harness.dispatchLifecycle('install');
 
@@ -136,16 +147,19 @@ describe('sw.js', () => {
     assert.ok(cachedUrls.includes('https://example.com/static/js/search.js'));
     assert.ok(cachedUrls.includes('https://example.com/static/js/main.js'));
     assert.ok(cachedUrls.includes('https://example.com/static/js/emoji-data.js'));
+    assert.ok(harness.precacheRequests.length > 0);
+    assert.ok(harness.precacheRequests.every((req) => req.cache === 'reload'));
     assert.strictEqual(harness.getFlags().skipWaitingCalled, true);
   });
 
-  it('removes old cache versions on activate', async () => {
+  it('removes only old emoji-cn caches and preserves unrelated app caches on activate', async () => {
     const harness = createSwHarness();
     harness.cacheStore.set('emoji-cn-v6', new Map());
+    harness.cacheStore.set('other-app-v1', new Map([['https://example.com/other-app/', { source: 'other' }]]));
     await harness.dispatchLifecycle('install');
     await harness.dispatchLifecycle('activate');
 
-    assert.deepStrictEqual([...harness.cacheStore.keys()], ['emoji-cn-v7']);
+    assert.deepStrictEqual([...harness.cacheStore.keys()].sort(), ['emoji-cn-v7', 'other-app-v1']);
     assert.strictEqual(harness.getFlags().claimCalled, true);
   });
 
@@ -164,6 +178,24 @@ describe('sw.js', () => {
     assert.strictEqual(result.intercepted, true);
     assert.strictEqual(result.response.source, 'precache');
     assert.strictEqual(fetchCalls, 0);
+  });
+
+  it('does not read responses from unrelated app caches', async () => {
+    const harness = createSwHarness({
+      fetchImpl: async () => {
+        throw new Error('offline');
+      }
+    });
+
+    harness.cacheStore.set(
+      'other-app-v1',
+      new Map([['https://example.com/other/data.json', { source: 'other-app-cache' }]])
+    );
+    await harness.dispatchLifecycle('install');
+
+    const result = await harness.dispatchFetch('https://example.com/other/data.json');
+    assert.strictEqual(result.intercepted, true);
+    assert.strictEqual(result.response, undefined);
   });
 
   it('uses Network First for non-static same-origin requests and falls back to cache offline', async () => {
@@ -187,16 +219,13 @@ describe('sw.js', () => {
 
     await harness.dispatchLifecycle('install');
 
-    // First request hits network (NOT cache-first despite './' in STATIC_CACHE_URLS)
     const first = await harness.dispatchFetch('https://example.com/other/data.json');
     assert.strictEqual(first.intercepted, true);
     assert.strictEqual(first.response.source, 'network-1');
 
-    // Second request while online still hits network first
     const second = await harness.dispatchFetch('https://example.com/other/data.json');
     assert.strictEqual(second.response.source, 'network-2');
 
-    // Offline falls back to cached response
     shouldFail = true;
     const offline = await harness.dispatchFetch('https://example.com/other/data.json');
     assert.strictEqual(offline.response.source, 'network-2');

@@ -164,7 +164,7 @@ export function createEmojiCatalog(data) {
 
     function getCategoryItems(category) {
         if (!category || category === 'all') return all;
-        return Object.hasOwn(byCategory, category) ? byCategory[category] : [];
+        return Object.prototype.hasOwnProperty.call(byCategory, category) ? byCategory[category] : [];
     }
 
     function query(category = 'all', term = '') {
