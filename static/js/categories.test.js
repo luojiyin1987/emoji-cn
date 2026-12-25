@@ -45,7 +45,7 @@ describe('categories single source of truth', () => {
         );
     });
 
-    it('matches emoji-data.js categories keys and labels', () => {
+    it('matches emoji-data.js categories and non-empty items keys', () => {
         const dataCategories = Object.entries(emojiData.categories).map(([key, [label]]) => ({
             key,
             label
@@ -55,6 +55,13 @@ describe('categories single source of truth', () => {
             dataCategories,
             CATEGORIES.map(({ key, label }) => ({ key, label }))
         );
+        assert.deepStrictEqual(
+            Object.keys(emojiData.items),
+            CATEGORIES.map(({ key }) => key)
+        );
+        for (const { key } of CATEGORIES) {
+            assert.ok(Array.isArray(emojiData.items[key]) && emojiData.items[key].length > 0);
+        }
     });
 
     it('maps every Unicode group consistently in update_emoji.js', () => {
