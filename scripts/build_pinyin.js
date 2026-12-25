@@ -1,6 +1,9 @@
-const fs = require('fs');
-const path = require('path');
-const { pinyin } = require('pinyin-pro');
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pinyin } from 'pinyin-pro';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const CONFIG = {
   emojiDataFile: path.join(__dirname, '../static/js/emoji-data.js'),
@@ -14,15 +17,15 @@ const CONFIG = {
   pinyinFields: ['keywords', 'category', 'subCategory']
 };
 
-function normalizeSyllable(token) {
+export function normalizeSyllable(token) {
   return token.toLowerCase().replace(/ü/g, 'v');
 }
 
-function toPinyinTokens(text) {
+export function toPinyinTokens(text) {
   return pinyin(text, CONFIG.pinyinOptions);
 }
 
-function extractSyllables(tokens) {
+export function extractSyllables(tokens) {
   return tokens
     .map(normalizeSyllable)
     .filter((token) => CONFIG.syllableRegex.test(token));
@@ -37,7 +40,7 @@ function assembleIndex(syllables) {
   };
 }
 
-function buildPinyinIndex(text) {
+export function buildPinyinIndex(text) {
   if (!text || !CONFIG.hanRegex.test(text)) return null;
 
   const syllables = extractSyllables(toPinyinTokens(text));
@@ -46,37 +49,156 @@ function buildPinyinIndex(text) {
   return assembleIndex(syllables);
 }
 
-function readEmojiData() {
-  const raw = fs.readFileSync(CONFIG.emojiDataFile, 'utf8');
+export function expandEmojiData(raw) {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid emoji data payload');
+  }
+
+  if (raw.version === 2 && raw.items && raw.categories && Array.isArray(raw.subCategories)) {
+    return Object.fromEntries(
+      Object.entries(raw.items).map(([categoryKey, entries]) => {
+        const [categoryName] = Object.prototype.hasOwnProperty.call(raw.categories, categoryKey)
+          ? raw.categories[categoryKey]
+          : [categoryKey, null];
+        return [
+          categoryKey,
+          entries.map(([emoji, keywords, subCategoryId]) => {
+            const [subCategoryName] = raw.subCategories[subCategoryId] || ['', null];
+            return {
+              emoji,
+              keywords,
+              category: categoryName,
+              subCategory: subCategoryName
+            };
+          })
+        ];
+      })
+    );
+  }
+
+  return Object.fromEntries(
+    Object.entries(raw).map(([categoryKey, emojis]) => [
+      categoryKey,
+      emojis.map(({ emoji, keywords, category, subCategory }) => ({
+        emoji,
+        keywords,
+        category,
+        subCategory
+      }))
+    ])
+  );
+}
+
+export function readEmojiData(filePath = CONFIG.emojiDataFile) {
+  const raw = fs.readFileSync(filePath, 'utf8');
   const start = raw.indexOf('{');
   const end = raw.lastIndexOf('}');
   if (start === -1 || end === -1) {
-    throw new Error(`Invalid emoji data file: ${CONFIG.emojiDataFile}`);
+    throw new Error(`Invalid emoji data file: ${filePath}`);
   }
-  return JSON.parse(raw.slice(start, end + 1));
+  return expandEmojiData(JSON.parse(raw.slice(start, end + 1)));
 }
 
-function addPinyinToEmoji(emoji) {
-  for (const field of CONFIG.pinyinFields) {
-    const key = 'pinyin' + field[0].toUpperCase() + field.slice(1);
-    emoji[key] = buildPinyinIndex(emoji[field]);
-  }
-}
+export function enrichEmojiData(emojiData) {
+  const cache = new Map();
+  const cachedPinyin = (text) => {
+    if (!text) return null;
+    if (!cache.has(text)) {
+      cache.set(text, buildPinyinIndex(text));
+    }
+    return cache.get(text);
+  };
 
-function enrichEmojiData(emojiData) {
   let count = 0;
   for (const emojis of Object.values(emojiData)) {
     for (const emoji of emojis) {
-      addPinyinToEmoji(emoji);
+      for (const field of CONFIG.pinyinFields) {
+        const key = 'pinyin' + field[0].toUpperCase() + field.slice(1);
+        emoji[key] = field === 'keywords'
+          ? buildPinyinIndex(emoji[field])
+          : cachedPinyin(emoji[field]);
+      }
       count++;
     }
   }
   return count;
 }
 
-function writeEmojiData(emojiData) {
-  const output = `// 自动生成的emoji数据 - ${new Date().toISOString()}\nexport const emojiData = ${JSON.stringify(emojiData, null, 2)};\n`;
-  fs.writeFileSync(CONFIG.emojiDataFile, output, 'utf8');
+export function compactEmojiData(enrichedData) {
+  const categories = {};
+  const subCategories = [];
+  const subCategoryIndexByName = new Map();
+  const items = {};
+
+  for (const [categoryKey, emojis] of Object.entries(enrichedData)) {
+    const first = emojis[0];
+    categories[categoryKey] = first
+      ? [first.category, first.pinyinCategory ? first.pinyinCategory.text : null]
+      : [categoryKey, null];
+
+    items[categoryKey] = emojis.map((emoji) => {
+      const subName = emoji.subCategory || '';
+      let subId = subCategoryIndexByName.get(subName);
+      if (subId === undefined) {
+        subId = subCategories.length;
+        subCategoryIndexByName.set(subName, subId);
+        subCategories.push([subName, emoji.pinyinSubCategory ? emoji.pinyinSubCategory.text : null]);
+      }
+
+      return [
+        emoji.emoji,
+        emoji.keywords,
+        subId,
+        emoji.pinyinKeywords ? emoji.pinyinKeywords.text : null
+      ];
+    });
+  }
+
+  return {
+    version: 2,
+    categories,
+    subCategories,
+    items
+  };
+}
+
+export function formatEmojiDataModule(compactData, timestamp = new Date().toISOString()) {
+  const categoryLines = Object.entries(compactData.categories).map(
+    ([key, value]) => `    ${JSON.stringify(key)}: ${JSON.stringify(value)}`
+  );
+  const subCategoryLines = compactData.subCategories.map(
+    (entry) => `    ${JSON.stringify(entry)}`
+  );
+  const itemBlocks = Object.entries(compactData.items).map(([key, list]) => {
+    if (list.length === 0) {
+      return `    ${JSON.stringify(key)}: []`;
+    }
+    const rows = list.map((row) => `      ${JSON.stringify(row)}`).join(',\n');
+    return `    ${JSON.stringify(key)}: [\n${rows}\n    ]`;
+  });
+
+  return [
+    `// 自动生成的emoji数据 - ${timestamp}`,
+    'export const emojiData = {',
+    `  "version": ${compactData.version},`,
+    '  "categories": {',
+    categoryLines.join(',\n'),
+    '  },',
+    '  "subCategories": [',
+    subCategoryLines.join(',\n'),
+    '  ],',
+    '  "items": {',
+    itemBlocks.join(',\n'),
+    '  }',
+    '};',
+    ''
+  ].join('\n');
+}
+
+export function writeEmojiData(enrichedData, filePath = CONFIG.emojiDataFile) {
+  const compact = compactEmojiData(enrichedData);
+  const output = formatEmojiDataModule(compact);
+  fs.writeFileSync(filePath, output, 'utf8');
 }
 
 function main() {
@@ -91,8 +213,10 @@ function main() {
   }
 }
 
-module.exports = { buildPinyinIndex, toPinyinTokens, extractSyllables, normalizeSyllable };
+function isMainModule(metaUrl) {
+  return Boolean(process.argv[1]) && pathToFileURL(path.resolve(process.argv[1])).href === metaUrl;
+}
 
-if (require.main === module) {
+if (isMainModule(import.meta.url)) {
   main();
 }

@@ -1,12 +1,13 @@
 {
   "name": "emoji-cn",
   "private": true,
+  "type": "module",
   "scripts": {
     "build:pinyin": "node scripts/build_pinyin.js",
-    "test": "node --test scripts/build_pinyin.test.js static/js/search.test.js sw.test.js"
+    "update:emoji": "node scripts/update_emoji.js",
+    "test": "node --test scripts/build_pinyin.test.js scripts/update_emoji.test.js static/js/search.test.js sw.test.js"
   },
   "dependencies": {
-    "axios": "^1.22.0",
     "pinyin-pro": "3.28.1"
   }
 }

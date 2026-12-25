@@ -74,8 +74,7 @@ npm run build:pinyin
 ### 更新表情数据
 
 ```bash
-cd scripts
-node update_emoji.js
+npm run update:emoji
 ```
 
 ## 部署

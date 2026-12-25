@@ -142,7 +142,57 @@ export function search(items, term) {
         .map(({ item }) => item);
 }
 
+function expandPinyin(pinyinData) {
+    if (!pinyinData) return null;
+    if (typeof pinyinData !== 'string') return pinyinData;
+
+    const syllables = pinyinData.split(' ');
+    return {
+        text: pinyinData,
+        compact: syllables.join(''),
+        initials: syllables.map((s) => s[0] || '').join(''),
+        syllables
+    };
+}
+
 export function indexEmojiData(data) {
+    if (!data) return {};
+
+    if (data.version === 2 && data.items && data.categories && Array.isArray(data.subCategories)) {
+        const subCategoryEntries = data.subCategories.map(([name, pinyinText]) => ({
+            name,
+            index: buildIndex(name, expandPinyin(pinyinText))
+        }));
+
+        return Object.fromEntries(
+            Object.entries(data.items).map(([categoryKey, entries]) => {
+                const [categoryName, categoryPinyinText] = Object.prototype.hasOwnProperty.call(data.categories, categoryKey)
+                    ? data.categories[categoryKey]
+                    : [categoryKey, null];
+                const categoryIndex = buildIndex(categoryName, expandPinyin(categoryPinyinText));
+
+                return [
+                    categoryKey,
+                    entries.map(([emoji, keywords, subCategoryId, pinyinKeywordsText]) => {
+                        const subEntry = subCategoryEntries[subCategoryId] || { name: '', index: null };
+                        return {
+                            emoji,
+                            keywords,
+                            category: categoryName,
+                            subCategory: subEntry.name,
+                            searchData: {
+                                symbol: buildIndex(emoji),
+                                keyword: buildIndex(keywords, expandPinyin(pinyinKeywordsText)),
+                                category: categoryIndex,
+                                subCategory: subEntry.index
+                            }
+                        };
+                    })
+                ];
+            })
+        );
+    }
+
     return Object.fromEntries(
         Object.entries(data).map(([category, emojis]) => [
             category,
