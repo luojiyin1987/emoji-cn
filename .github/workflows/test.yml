@@ -32,6 +32,7 @@ jobs:
 
       - name: Syntax check
         run: |
+          node --check static/js/categories.js
           node --check static/js/main.js
           node --check static/js/search.js
           node --check static/js/emoji-data.js

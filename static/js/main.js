@@ -1,3 +1,4 @@
+import { ALL_CATEGORY, FILTER_CATEGORIES } from './categories.js';
 import { emojiData } from './emoji-data.js';
 import { createEmojiCatalog } from './search.js';
 
@@ -5,14 +6,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const emojiContainer = document.getElementById('emoji-container');
     const searchInput = document.getElementById('searchEmoji');
     const copyNotification = document.getElementById('copy-notification');
-    const categoryButtons = document.querySelectorAll('.category-btn');
+    const categoriesContainer = document.querySelector('.categories');
     const loadingIndicator = document.getElementById('loading-indicator');
 
     const PAGE_SIZE = 50;
     const catalog = createEmojiCatalog(emojiData);
 
     let currentPage = 1;
-    let currentCategory = 'all';
+    let currentCategory = ALL_CATEGORY.key;
     let currentSearchTerm = '';
     let isLoading = false;
     let hasMoreEmojis = true;
@@ -32,16 +33,34 @@ document.addEventListener('DOMContentLoaded', () => {
     }, { rootMargin: '200px 0px' });
 
     function initializeCategoryButtons() {
-        categoryButtons.forEach((button) => {
-            button.addEventListener('click', () => {
-                const nextCategory = button.dataset.category;
-                if (nextCategory === currentCategory) return;
+        if (!categoriesContainer) return;
 
-                categoryButtons.forEach((btn) => btn.classList.remove('active'));
-                button.classList.add('active');
-                currentCategory = nextCategory;
-                resetAndDisplay();
-            });
+        const fragment = document.createDocumentFragment();
+        FILTER_CATEGORIES.forEach(({ key, shortLabel }) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = key === currentCategory ? 'category-btn active' : 'category-btn';
+            button.dataset.category = key;
+            button.textContent = shortLabel;
+            fragment.appendChild(button);
+        });
+        categoriesContainer.innerHTML = '';
+        categoriesContainer.appendChild(fragment);
+
+        categoriesContainer.addEventListener('click', (e) => {
+            const button = e.target.closest('.category-btn');
+            if (!button || !categoriesContainer.contains(button)) return;
+
+            const nextCategory = button.dataset.category;
+            if (!nextCategory || nextCategory === currentCategory) return;
+
+            const activeButton = categoriesContainer.querySelector('.category-btn.active');
+            if (activeButton) {
+                activeButton.classList.remove('active');
+            }
+            button.classList.add('active');
+            currentCategory = nextCategory;
+            resetAndDisplay();
         });
     }
 

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CATEGORIES } from '../static/js/categories.js';
 import { enrichEmojiData, writeEmojiData } from './build_pinyin.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -10,16 +11,9 @@ const CLDR_ZH_URL = 'https://raw.githubusercontent.com/unicode-org/cldr/main/com
 const CLDR_ZH_DERIVED_URL = 'https://raw.githubusercontent.com/unicode-org/cldr/main/common/annotationsDerived/zh.xml';
 const FETCH_TIMEOUT_MS = 30_000;
 
-const CATEGORY_DEFINITIONS = {
-    'Smileys & Emotion': { key: 'smileys', label: '表情与情感' },
-    'People & Body': { key: 'people', label: '人物' },
-    'Animals & Nature': { key: 'nature', label: '动物与自然' },
-    'Food & Drink': { key: 'food', label: '食物与饮料' },
-    'Activities': { key: 'activities', label: '活动' },
-    'Travel & Places': { key: 'travel', label: '旅行与地点' },
-    'Objects': { key: 'objects', label: '物品' },
-    'Symbols': { key: 'symbols', label: '符号' }
-};
+const CATEGORY_BY_UNICODE_GROUP = Object.fromEntries(
+    CATEGORIES.map((category) => [category.unicodeGroup, category])
+);
 
 const SUB_CATEGORY_MAP = {
     'face-smiling': '笑脸',
@@ -395,8 +389,8 @@ export function parseChineseAnnotations(xml) {
 }
 
 export function mapCategory(unicodeCategory) {
-    return Object.prototype.hasOwnProperty.call(CATEGORY_DEFINITIONS, unicodeCategory)
-        ? CATEGORY_DEFINITIONS[unicodeCategory].label
+    return Object.prototype.hasOwnProperty.call(CATEGORY_BY_UNICODE_GROUP, unicodeCategory)
+        ? CATEGORY_BY_UNICODE_GROUP[unicodeCategory].label
         : unicodeCategory;
 }
 
@@ -407,8 +401,8 @@ export function mapSubCategory(subCategory) {
 }
 
 export function getCategoryKey(unicodeCategory) {
-    return Object.prototype.hasOwnProperty.call(CATEGORY_DEFINITIONS, unicodeCategory)
-        ? CATEGORY_DEFINITIONS[unicodeCategory].key
+    return Object.prototype.hasOwnProperty.call(CATEGORY_BY_UNICODE_GROUP, unicodeCategory)
+        ? CATEGORY_BY_UNICODE_GROUP[unicodeCategory].key
         : undefined;
 }
 
@@ -418,7 +412,7 @@ export function processUnicodeData(data, annotations = new Map()) {
     }
 
     const emojiData = Object.fromEntries(
-        Object.values(CATEGORY_DEFINITIONS).map(({ key }) => [key, []])
+        CATEGORIES.map(({ key }) => [key, []])
     );
 
     const lines = data.split('\n');
