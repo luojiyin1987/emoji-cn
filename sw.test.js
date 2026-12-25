@@ -141,11 +141,12 @@ describe('sw.js', () => {
     await harness.dispatchLifecycle('install');
 
     const [cacheName] = [...harness.cacheStore.keys()];
-    assert.strictEqual(cacheName, 'emoji-cn-v9');
+    assert.strictEqual(cacheName, 'emoji-cn-v10');
 
     const cachedUrls = [...harness.cacheStore.get(cacheName).keys()];
     assert.ok(cachedUrls.includes('https://example.com/'));
     assert.ok(cachedUrls.includes('https://example.com/index.html'));
+    assert.ok(cachedUrls.includes('https://example.com/static/js/categories.js'));
     assert.ok(cachedUrls.includes('https://example.com/static/js/search.js'));
     assert.ok(cachedUrls.includes('https://example.com/static/js/main.js'));
     assert.ok(cachedUrls.includes('https://example.com/static/js/emoji-data.js'));
@@ -156,12 +157,12 @@ describe('sw.js', () => {
 
   it('removes only old emoji-cn caches and preserves unrelated app caches on activate', async () => {
     const harness = createSwHarness();
-    harness.cacheStore.set('emoji-cn-v8', new Map());
+    harness.cacheStore.set('emoji-cn-v9', new Map());
     harness.cacheStore.set('other-app-v1', new Map([['https://example.com/other-app/', { source: 'other' }]]));
     await harness.dispatchLifecycle('install');
     await harness.dispatchLifecycle('activate');
 
-    assert.deepStrictEqual([...harness.cacheStore.keys()].sort(), ['emoji-cn-v9', 'other-app-v1']);
+    assert.deepStrictEqual([...harness.cacheStore.keys()].sort(), ['emoji-cn-v10', 'other-app-v1']);
     assert.strictEqual(harness.getFlags().claimCalled, true);
   });
 

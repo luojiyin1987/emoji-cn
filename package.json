@@ -5,7 +5,7 @@
   "scripts": {
     "build:pinyin": "node scripts/build_pinyin.js",
     "update:emoji": "node scripts/update_emoji.js",
-    "test": "node --test scripts/build_pinyin.test.js scripts/update_emoji.test.js static/js/search.test.js sw.test.js"
+    "test": "node --test scripts/build_pinyin.test.js scripts/update_emoji.test.js static/js/categories.test.js static/js/search.test.js sw.test.js"
   },
   "dependencies": {
     "pinyin-pro": "3.28.1"
