@@ -208,6 +208,45 @@ describe('search — ordering and filter', () => {
         const r = search(items, 'zzz');
         assert.strictEqual(r.length, 0);
     });
+
+    it('resolves common Chinese and pinyin synonyms with direct matches ranked first', () => {
+        const synonymItems = [
+            indexed({
+                emoji: '🧑‍🤝‍🧑',
+                keywords: '手拉手的两个人',
+                category: '人物',
+                subCategory: 'family',
+                pinyinKeywords: { text: 'shou la shou de liang ge ren', compact: 'shoulashoudelianggeren', initials: 'slsdlgr', syllables: ['shou', 'la', 'shou', 'de', 'liang', 'ge', 'ren'] },
+                pinyinCategory: { text: 'ren wu', compact: 'renwu', initials: 'rw', syllables: ['ren', 'wu'] },
+                pinyinSubCategory: null
+            }),
+            indexed({
+                emoji: '😶‍🌫️',
+                keywords: '迷茫',
+                category: '表情与情感',
+                subCategory: '中性',
+                pinyinKeywords: { text: 'mi mang', compact: 'mimang', initials: 'mm', syllables: ['mi', 'mang'] },
+                pinyinCategory: { text: 'biao qing yu qing gan', compact: 'biaoqingyuqinggan', initials: 'bqyqg', syllables: ['biao', 'qing', 'yu', 'qing', 'gan'] },
+                pinyinSubCategory: { text: 'zhong xing', compact: 'zhongxing', initials: 'zx', syllables: ['zhong', 'xing'] }
+            }),
+            indexed({
+                emoji: '😜',
+                keywords: '眨眼吐舌',
+                category: '表情与情感',
+                subCategory: '吐舌',
+                pinyinKeywords: { text: 'zha yan tu she', compact: 'zhayantushe', initials: 'zyts', syllables: ['zha', 'yan', 'tu', 'she'] },
+                pinyinCategory: { text: 'biao qing yu qing gan', compact: 'biaoqingyuqinggan', initials: 'bqyqg', syllables: ['biao', 'qing', 'yu', 'qing', 'gan'] },
+                pinyinSubCategory: { text: 'tu she', compact: 'tushe', initials: 'ts', syllables: ['tu', 'she'] }
+            })
+        ];
+
+        assert.strictEqual(search(synonymItems, '牵手')[0].emoji, '🧑‍🤝‍🧑');
+        assert.strictEqual(search(synonymItems, 'qianshou')[0].emoji, '🧑‍🤝‍🧑');
+        assert.strictEqual(search(synonymItems, '云里雾里')[0].emoji, '😶‍🌫️');
+        assert.strictEqual(search(synonymItems, 'yunliwuli')[0].emoji, '😶‍🌫️');
+        assert.strictEqual(search(synonymItems, '单眼吐舌')[0].emoji, '😜');
+        assert.strictEqual(search(synonymItems, 'danyantushe')[0].emoji, '😜');
+    });
 });
 
 describe('indexEmojiData', () => {

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'emoji-cn-';
-const CACHE_NAME = `${CACHE_PREFIX}v8`;
+const CACHE_NAME = `${CACHE_PREFIX}v9`;
 const STATIC_CACHE_URLS = [
   './',
   './index.html',

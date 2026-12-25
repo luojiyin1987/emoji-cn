@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   decodeXmlEntities,
+  stripVariationSelectors,
   parseChineseAnnotations,
   parseEmojiDescription,
+  translateKeywords,
   getChineseDescription,
   processUnicodeData,
   updateEmojiData
@@ -19,7 +21,17 @@ const SAMPLE_CLDR_XML = `
   <annotations>
     <annotation cp="😀">笑脸 | 咧嘴笑</annotation>
     <annotation cp="😀" type="tts">嘿嘿</annotation>
+    <annotation cp="❤" type="tts">红心</annotation>
     <annotation cp="🤝">握手 | 合作 &amp; 协议</annotation>
+  </annotations>
+</ldml>
+`;
+
+const SAMPLE_CLDR_DERIVED_XML = `
+<ldml>
+  <annotations>
+    <annotation cp="#️⃣" type="tts">按键: #</annotation>
+    <annotation cp="🤳🏻" type="tts">自拍: 较浅肤色</annotation>
   </annotations>
 </ldml>
 `;
@@ -78,12 +90,23 @@ describe('update_emoji helpers', () => {
     );
   });
 
-  it('uses word-boundary gender translation and raw subgroup fallback', () => {
+  it('matches CLDR annotations after stripping U+FE0F variation selectors', () => {
+    const annotations = parseChineseAnnotations(SAMPLE_CLDR_XML);
+    assert.strictEqual(stripVariationSelectors('❤️'), '❤');
+    assert.strictEqual(getChineseDescription('❤️', '❤️ E0.6 red heart', 'heart', annotations), '红心');
+  });
+
+  it('uses word-boundary translation and longest-first skin tone matching', () => {
     const empty = new Map();
     // "man" must not corrupt "mermaid"
     assert.strictEqual(
       getChineseDescription('🧜‍♀️', '🧜‍♀️ E5.0 mermaid', 'person-fantasy', empty),
       '美人鱼'
+    );
+    // "elf" must not corrupt "selfie", and "medium-light skin tone" must beat "light skin tone"
+    assert.strictEqual(
+      translateKeywords('selfie: medium-light skin tone'),
+      'selfie: 中浅肤色'
     );
     // Untranslated English falls back using raw subgroup name
     assert.strictEqual(
@@ -123,7 +146,11 @@ describe('processUnicodeData and atomic update pipeline', () => {
     try {
       const count = await updateEmojiData({
         outputFile,
-        fetchTextImpl: async (url) => (url.endsWith('.xml') ? SAMPLE_CLDR_XML : SAMPLE_UNICODE_TXT)
+        fetchTextImpl: async (url) => {
+          if (url.includes('annotationsDerived')) return SAMPLE_CLDR_DERIVED_XML;
+          if (url.endsWith('.xml')) return SAMPLE_CLDR_XML;
+          return SAMPLE_UNICODE_TXT;
+        }
       });
 
       assert.strictEqual(count, 5);
@@ -131,6 +158,7 @@ describe('processUnicodeData and atomic update pipeline', () => {
       assert.ok(written.includes('"version": 2'));
       assert.ok(written.includes('hei hei'));
       assert.ok(written.includes('ai xin yan'));
+      assert.ok(written.includes('按键: #'));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -175,7 +203,26 @@ describe('processUnicodeData and atomic update pipeline', () => {
         () => updateEmojiData({
           outputFile,
           fetchTextImpl: async (url) => (
-            url.endsWith('.xml') ? SAMPLE_CLDR_XML : '<html><body>Maintenance</body></html>'
+            url.includes('annotationsDerived')
+              ? '<html><body>502 Bad Gateway</body></html>'
+              : url.endsWith('.xml')
+                ? SAMPLE_CLDR_XML
+                : SAMPLE_UNICODE_TXT
+          )
+        }),
+        /No Chinese annotations parsed from CLDR derived response/
+      );
+      assert.strictEqual(fs.readFileSync(outputFile, 'utf8'), 'existing emoji data');
+
+      await assert.rejects(
+        () => updateEmojiData({
+          outputFile,
+          fetchTextImpl: async (url) => (
+            url.includes('annotationsDerived')
+              ? SAMPLE_CLDR_DERIVED_XML
+              : url.endsWith('.xml')
+                ? SAMPLE_CLDR_XML
+                : '<html><body>Maintenance</body></html>'
           )
         }),
         /No emojis parsed/

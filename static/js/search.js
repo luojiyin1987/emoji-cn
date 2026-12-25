@@ -23,6 +23,24 @@ const SCORE_BONUS = {
     crossFieldCategory: 6
 };
 
+const QUERY_SYNONYMS = {
+    '牵手': ['手拉手'],
+    'qianshou': ['shoulashou'],
+    '握拳': ['拳头', '出拳'],
+    'woquan': ['quantou', 'chuquan'],
+    '云里雾里': ['迷茫'],
+    'yunliwuli': ['mimang'],
+    '单眼吐舌': ['眨眼吐舌'],
+    'danyantushe': ['zhayantushe']
+};
+
+function expandQueryTerms(normalizedQuery) {
+    if (!Object.prototype.hasOwnProperty.call(QUERY_SYNONYMS, normalizedQuery)) {
+        return [normalizedQuery];
+    }
+    return [normalizedQuery, ...QUERY_SYNONYMS[normalizedQuery]];
+}
+
 export function normalize(text) {
     return String(text || '').toLowerCase().replace(/\s+/g, '');
 }
@@ -135,8 +153,20 @@ export function search(items, term) {
     const q = normalize(term);
     if (!q) return items;
 
+    const queryTerms = expandQueryTerms(q);
+
     return items
-        .map((item, index) => ({ item, index, score: score(item.searchData, q) }))
+        .map((item, index) => {
+            let bestScore = score(item.searchData, queryTerms[0]);
+            for (let i = 1; i < queryTerms.length; i++) {
+                const candidate = score(item.searchData, queryTerms[i]);
+                const synonymScore = candidate > 0 ? candidate - 1 : 0;
+                if (synonymScore > bestScore) {
+                    bestScore = synonymScore;
+                }
+            }
+            return { item, index, score: bestScore };
+        })
         .filter(({ score }) => score > 0)
         .sort((a, b) => b.score - a.score || a.index - b.index)
         .map(({ item }) => item);

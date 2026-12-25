@@ -7,6 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUTPUT_FILE = path.join(__dirname, '../static/js/emoji-data.js');
 const UNICODE_URL = 'https://unicode.org/Public/emoji/latest/emoji-test.txt';
 const CLDR_ZH_URL = 'https://raw.githubusercontent.com/unicode-org/cldr/main/common/annotations/zh.xml';
+const CLDR_ZH_DERIVED_URL = 'https://raw.githubusercontent.com/unicode-org/cldr/main/common/annotationsDerived/zh.xml';
 const FETCH_TIMEOUT_MS = 30_000;
 
 const CATEGORY_DEFINITIONS = {
@@ -35,7 +36,12 @@ const SUB_CATEGORY_MAP = {
     'face-costume': '装扮',
     'cat-face': '猫脸',
     'monkey-face': '猴脸',
-    'emotion': '情感'
+    'emotion': '情感',
+    'hand-fingers-open': '张开手指',
+    'hand-fingers-partial': '手指手势',
+    'hand-single-finger': '单指手势',
+    'hand-fingers-closed': '握拳',
+    'hands': '双手手势'
 };
 
 const englishToChinese = {
@@ -155,10 +161,10 @@ const sortedEnglishEntries = Object.entries(englishToChinese)
     .sort(([a], [b]) => b.length - a.length);
 
 const skinToneMap = {
-    'light skin tone': '浅肤色',
     'medium-light skin tone': '中浅肤色',
-    'medium skin tone': '中等肤色',
     'medium-dark skin tone': '中深肤色',
+    'light skin tone': '浅肤色',
+    'medium skin tone': '中等肤色',
     'dark skin tone': '深肤色'
 };
 
@@ -308,10 +314,14 @@ function cleanupKeywords(text) {
         .join(' ');
 }
 
+export function stripVariationSelectors(emoji) {
+    return String(emoji || '').replace(/\uFE0F/g, '');
+}
+
 function translateSkinTone(text) {
     let result = text;
     for (const [eng, chn] of Object.entries(skinToneMap)) {
-        result = result.replace(new RegExp(escapeRegex(eng), 'gi'), chn);
+        result = result.replace(new RegExp(`\\b${escapeRegex(eng)}\\b`, 'gi'), chn);
     }
     return result;
 }
@@ -321,14 +331,8 @@ export function translateKeywords(englishDesc, rawSubGroup = '') {
 
     text = translateSkinTone(text);
     text = translateWithWordBoundary(text, genderMap);
-
-    for (const [eng, chn] of Object.entries(actionMap)) {
-        text = text.replace(new RegExp(escapeRegex(eng), 'gi'), chn);
-    }
-
-    for (const [eng, chn] of Object.entries(roleMap)) {
-        text = text.replace(new RegExp(escapeRegex(eng), 'gi'), chn);
-    }
+    text = translateWithWordBoundary(text, actionMap);
+    text = translateWithWordBoundary(text, roleMap);
 
     if (!hasEnglish(text)) return text;
 
@@ -342,7 +346,7 @@ export function translateKeywords(englishDesc, rawSubGroup = '') {
 }
 
 export function getChineseDescription(emoji, englishDescription, rawSubGroup = '', annotations = new Map()) {
-    const annotation = annotations.get(emoji);
+    const annotation = annotations.get(emoji) || annotations.get(stripVariationSelectors(emoji));
     if (annotation) {
         const desc = annotation.tts || annotation.keywords.join('、');
         if (desc) return desc;
@@ -486,16 +490,33 @@ export async function updateEmojiData({
     outputFile = OUTPUT_FILE
 } = {}) {
     console.log('Fetching Chinese annotations and Unicode emoji data...');
-    const [cldrXml, unicodeData] = await Promise.all([
+    const [cldrXml, cldrDerivedXml, unicodeData] = await Promise.all([
         fetchTextImpl(CLDR_ZH_URL),
+        fetchTextImpl(CLDR_ZH_DERIVED_URL),
         fetchTextImpl(UNICODE_URL)
     ]);
 
     const annotations = parseChineseAnnotations(cldrXml);
     if (annotations.size === 0) {
-        throw new Error('No Chinese annotations parsed from CLDR response');
+        throw new Error('No Chinese annotations parsed from CLDR base response');
     }
-    console.log(`Loaded ${annotations.size} Chinese annotations`);
+    const baseCount = annotations.size;
+    const derivedAnnotations = parseChineseAnnotations(cldrDerivedXml);
+    if (derivedAnnotations.size === 0) {
+        throw new Error('No Chinese annotations parsed from CLDR derived response');
+    }
+    for (const [emoji, derivedEntry] of derivedAnnotations.entries()) {
+        const existing = annotations.get(emoji);
+        if (!existing) {
+            annotations.set(emoji, derivedEntry);
+        } else {
+            if (!existing.tts && derivedEntry.tts) existing.tts = derivedEntry.tts;
+            if (existing.keywords.length === 0 && derivedEntry.keywords.length > 0) {
+                existing.keywords = derivedEntry.keywords;
+            }
+        }
+    }
+    console.log(`Loaded ${annotations.size} Chinese annotations (${baseCount} base + ${derivedAnnotations.size} derived)`);
 
     console.log('Processing emoji data and building pinyin index...');
     const processedData = processUnicodeData(unicodeData, annotations);
