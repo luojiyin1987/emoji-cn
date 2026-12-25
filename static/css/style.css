@@ -8,6 +8,10 @@
     --shadow-color: rgba(0, 0, 0, 0.1);
     --background-color: #ffffff;
     --card-background: #ffffff;
+    --footer-background: #f8fafc;
+    --link-color: #2563eb;
+    --link-hover-color: #1e40af;
+    --muted-text-color: #666666;
 }
 
 * {
@@ -105,6 +109,8 @@ main {
     border: 2px solid var(--border-color);
     border-radius: 8px;
     outline: none;
+    -webkit-appearance: none;
+    appearance: none;
     transition: border-color 0.3s, box-shadow 0.3s;
     background-color: var(--card-background);
     color: var(--text-color);
@@ -235,6 +241,9 @@ main {
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    width: 100%;
+    font: inherit;
+    color: inherit;
     background-color: var(--card-background);
     border: 1px solid var(--border-color);
     border-radius: 8px;
@@ -244,6 +253,12 @@ main {
     user-select: none;
     text-align: center;
     animation: fadeIn 0.3s ease forwards;
+}
+
+.emoji-item:focus-visible,
+.category-btn:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
 }
 
 .emoji-char {
@@ -260,7 +275,9 @@ main {
     overflow: hidden;
     text-overflow: ellipsis;
     display: -webkit-box;
+    -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
 }
 
 .emoji-item:hover {
@@ -304,6 +321,7 @@ main {
     .emoji-keyword {
         font-size: 0.95rem;
         -webkit-line-clamp: 1;
+        line-clamp: 1;
     }
 }
 
@@ -335,6 +353,10 @@ main {
         --shadow-color: rgba(0, 0, 0, 0.2);
         --background-color: #1a1a1a;
         --card-background: #2d2d2d;
+        --footer-background: #242424;
+        --link-color: #7bb4f2;
+        --link-hover-color: #a6cbf7;
+        --muted-text-color: #a0a0a0;
     }
 
     .search-container input {
@@ -448,19 +470,19 @@ main {
 footer {
     text-align: center;
     padding: 1rem;
-    background-color: #f8fafc;
-    border-top: 1px solid #e2e8f0;
-    color: #1e293b;
+    background-color: var(--footer-background);
+    border-top: 1px solid var(--border-color);
+    color: var(--text-color);
 }
 
 footer a {
-    color: #2563eb;
+    color: var(--link-color);
     text-decoration: none;
 }
 
 footer a:hover {
     text-decoration: underline;
-    color: #1e40af;
+    color: var(--link-hover-color);
 }
 
 #copy-notification {
@@ -487,10 +509,15 @@ footer a:hover {
     visibility: visible;
 }
 
-.result-count {
-    position: absolute;
-    right: 0;
-    top: -1.5rem;
-    font-size: 0.9rem;
-    color: #666;
+.end-message,
+.empty-state {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: var(--muted-text-color);
+    padding: 1.5rem 1rem;
+    font-size: 0.95rem;
+}
+
+.empty-state {
+    padding: 3rem 1rem;
 }

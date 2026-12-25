@@ -47,10 +47,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!categoryButtonsMatchConfig()) {
             const fragment = document.createDocumentFragment();
             FILTER_CATEGORIES.forEach(({ key, shortLabel }) => {
+                const isActive = key === currentCategory;
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.className = key === currentCategory ? 'category-btn active' : 'category-btn';
+                button.className = isActive ? 'category-btn active' : 'category-btn';
                 button.dataset.category = key;
+                button.setAttribute('aria-pressed', String(isActive));
                 button.textContent = shortLabel;
                 fragment.appendChild(button);
             });
@@ -68,8 +70,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const activeButton = categoriesContainer.querySelector('.category-btn.active');
             if (activeButton) {
                 activeButton.classList.remove('active');
+                activeButton.setAttribute('aria-pressed', 'false');
             }
             button.classList.add('active');
+            button.setAttribute('aria-pressed', 'true');
             currentCategory = nextCategory;
             resetAndDisplay();
         });
@@ -100,21 +104,27 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function createEmojiElement(item) {
-        const emojiDiv = document.createElement('div');
-        emojiDiv.className = 'emoji-item';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'emoji-item';
+        button.dataset.emoji = item.emoji;
+        button.setAttribute(
+            'aria-label',
+            item.keywords ? `复制 ${item.emoji} ${item.keywords}` : `复制 ${item.emoji}`
+        );
 
         const emojiSpan = document.createElement('span');
         emojiSpan.className = 'emoji-char';
+        emojiSpan.setAttribute('aria-hidden', 'true');
         emojiSpan.textContent = item.emoji;
 
         const keywordSpan = document.createElement('span');
         keywordSpan.className = 'emoji-keyword';
         keywordSpan.textContent = item.keywords;
 
-        emojiDiv.appendChild(emojiSpan);
-        emojiDiv.appendChild(keywordSpan);
-        emojiDiv.dataset.emoji = item.emoji;
-        return emojiDiv;
+        button.appendChild(emojiSpan);
+        button.appendChild(keywordSpan);
+        return button;
     }
 
     function displayEmojis() {
@@ -125,7 +135,7 @@ document.addEventListener('DOMContentLoaded', () => {
         loadingIndicator.classList.remove('hidden');
 
         const page = currentPage;
-        const { items: pageEmojis, hasMore } = catalog.getPage(
+        const { items: pageEmojis, hasMore, total } = catalog.getPage(
             currentCategory,
             currentSearchTerm,
             page,
@@ -137,18 +147,26 @@ document.addEventListener('DOMContentLoaded', () => {
         renderFrameId = requestAnimationFrame(() => {
             renderFrameId = null;
 
-            const fragment = document.createDocumentFragment();
-            pageEmojis.forEach((item) => {
-                fragment.appendChild(createEmojiElement(item));
-            });
-            emojiContainer.appendChild(fragment);
+            if (total === 0) {
+                const emptyState = document.createElement('div');
+                emptyState.className = 'empty-state';
+                emptyState.setAttribute('role', 'status');
+                emptyState.textContent = '没有找到匹配的表情符号';
+                emojiContainer.appendChild(emptyState);
+            } else {
+                const fragment = document.createDocumentFragment();
+                pageEmojis.forEach((item) => {
+                    fragment.appendChild(createEmojiElement(item));
+                });
+                emojiContainer.appendChild(fragment);
+            }
 
             isLoading = false;
             loadingIndicator.classList.add('hidden');
 
             if (hasMoreEmojis) {
                 scrollObserver.observe(scrollSentinel);
-            } else if (page > 1) {
+            } else if (total > 0 && page > 1) {
                 const endMessage = document.createElement('div');
                 endMessage.className = 'end-message';
                 endMessage.textContent = '已经到底啦 ~';
